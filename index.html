@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>📚 学習サポートアプリ</title>
+  <style>
+    body {
+      font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+      background: #f5f7fa;
+      color: #333;
+      margin: 0;
+      padding: 20px;
+    }
+    h1, h2, h3 {
+      text-align: center;
+      color: #2c3e50;
+    }
+    .input-area {
+      max-width: 600px;
+      margin: 20px auto;
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.1);
+    }
+    .input-area input, .input-area button {
+      padding: 10px;
+      margin: 5px 0;
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 14px;
+    }
+    .input-area button {
+      background: linear-gradient(90deg, #4facfe, #00f2fe);
+      color: #fff;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+      transition: 0.3s;
+    }
+    .input-area button:hover { opacity: 0.85; }
+    #progressContainer {
+      margin: 30px auto;
+      max-width: 600px;
+      background: #e0e0e0;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    #progressBar {
+      height: 25px;
+      width: 0;
+      background: #4caf50;
+      transition: width 0.5s ease;
+    }
+    #progressText {
+      margin-top: 8px;
+      font-weight: bold;
+      text-align: center;
+    }
+    #logList {
+      max-width: 600px;
+      margin: 20px auto;
+      background: #fff;
+      padding: 15px;
+      border-radius: 12px;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.08);
+    }
+    .logItem {
+      padding: 8px;
+      border-bottom: 1px solid #eee;
+    }
+    .logItem:last-child { border-bottom: none; }
+
+    /* グラフ全体をまとめる */
+    .charts-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      justify-content: center;
+      margin-top: 30px;
+    }
+    .chartBox {
+      flex: 1 1 300px;
+      max-width: 500px;
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.08);
+    }
+    .chartBox p {
+      text-align: center;
+      margin-bottom: 10px;
+      font-size: 14px;
+      color: #555;
+    }
+
+    #aiSuggestion {
+      max-width: 600px;
+      margin: 20px auto;
+      padding: 15px;
+      background: #fff;
+      border-left: 5px solid #4facfe;
+      border-radius: 8px;
+      font-style: italic;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.08);
+      white-space: pre-line;
+    }
+    #aiSuggestBtn {
+      display: block;
+      margin: 0 auto;
+      padding: 12px 20px;
+      background: linear-gradient(90deg, #667eea, #764ba2);
+      color: #fff;
+      font-size: 16px;
+      font-weight: bold;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: 0.3s;
+    }
+    #aiSuggestBtn:hover { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <h1>📚 学習サポートアプリ</h1>
+
+  <div class="input-area">
+    <input id="taskInput" type="text" placeholder="学習内容 (例: JavaScript基礎)" />
+    <input id="timeInput" type="number" placeholder="学習時間 (分)" />
+    <button onclick="addLog()">ログ追加</button>
+  </div>
+
+  <div id="progressContainer">
+    <div id="progressBar"></div>
+  </div>
+  <div id="progressText">今週の進捗: 0%</div>
+  
+  <div id="logList"><h3>📖 学習ログ</h3></div>
+
+  <!-- グラフたち -->
+  <div class="charts-container">
+    <div class="chartBox">
+      <h3>📊 週ごとの学習時間</h3>
+      <p>週単位でどれくらい勉強したかを把握できます。</p>
+      <canvas id="historyChart"></canvas>
+    </div>
+    <div class="chartBox">
+      <h3>📈 日ごとの学習時間推移</h3>
+      <p>毎日の積み上げを可視化して、学習習慣を確認できます。</p>
+      <canvas id="timeLine"></canvas>
+    </div>
+    <div class="chartBox">
+      <h3>📊 学習の配分</h3>
+      <p>どの科目にどれくらい時間を使ったかを一目で確認できます。</p>
+      <canvas id="taskPie"></canvas>
+    </div>
+  </div>
+
+  <button id="aiSuggestBtn" onclick="getAISuggestion()">AIに次の学習提案をもらう</button>
+  <div id="aiSuggestion">AIの提案や応援メッセージがここに表示されます</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    let logs = JSON.parse(localStorage.getItem("logs")) || [];
+    const weeklyGoal = 300; // 分
+    const logList = document.getElementById("logList");
+    const progressBar = document.getElementById("progressBar");
+    const progressText = document.getElementById("progressText");
+
+    const ctx = document.getElementById("historyChart").getContext("2d");
+    const historyChart = new Chart(ctx, {
+      type: "bar",
+      data: { labels: [], datasets: [
+        { label: "学習時間(分)", data: [], backgroundColor: "rgba(54,162,235,0.6)" }
+      ]},
+      options: { responsive: true, scales: { y: { beginAtZero: true } } }
+    });
+
+    function addLog() {
+      const task = document.getElementById("taskInput").value;
+      const time = parseInt(document.getElementById("timeInput").value);
+      if (!task || !time) return;
+      const log = { task, time, date: new Date().toISOString() };
+      logs.push(log);
+      localStorage.setItem("logs", JSON.stringify(logs));
+      render();
+    }
+
+    function render() {
+      logList.innerHTML = "<h3>📖 学習ログ</h3>";
+      logs.forEach(log => {
+        const div = document.createElement("div");
+        div.className = "logItem";
+        div.textContent = `${log.date.split("T")[0]} - ${log.task} (${log.time}分)`;
+        logList.appendChild(div);
+      });
+
+      const now = new Date();
+      const week = getYearWeek(now);
+      const weeklyLogs = logs.filter(l => getYearWeek(new Date(l.date)) === week);
+      const total = weeklyLogs.reduce((sum, l) => sum + l.time, 0);
+      const progress = Math.min(100, (total / weeklyGoal) * 100);
+      progressBar.style.width = progress + "%";
+      progressText.textContent = `今週の進捗: ${Math.floor(progress)}%`;
+
+      // --- 週ごとの合計 ---
+      const weeklyData = {};
+      logs.forEach(l => {
+        const w = getYearWeek(new Date(l.date));
+        if (!weeklyData[w]) weeklyData[w] = { time: 0 };
+        weeklyData[w].time += l.time;
+      });
+      historyChart.data.labels = Object.keys(weeklyData);
+      historyChart.data.datasets[0].data = Object.values(weeklyData).map(d => d.time);
+      historyChart.update();
+
+      // --- 科目ごとの円グラフ ---
+      const taskData = {};
+      logs.forEach(l => {
+        taskData[l.task] = (taskData[l.task] || 0) + l.time;
+      });
+      if (window.taskPieChart) window.taskPieChart.destroy();
+      window.taskPieChart = new Chart(document.getElementById("taskPie"), {
+        type: "pie",
+        data: {
+          labels: Object.keys(taskData),
+          datasets: [{
+            data: Object.values(taskData),
+            backgroundColor: ["#4facfe","#f093fb","#43e97b","#ff6a00","#ff9a9e","#a18cd1"]
+          }]
+        }
+      });
+
+      // --- 日ごとの推移 ---
+      const dailyData = {};
+      logs.forEach(l => {
+        const d = l.date.split("T")[0];
+        if (!dailyData[d]) dailyData[d] = 0;
+        dailyData[d] += l.time;
+      });
+      const dayLabels = Object.keys(dailyData).sort();
+      const dayTimes = dayLabels.map(d => dailyData[d]);
+
+      if (window.timeLineChart) window.timeLineChart.destroy();
+      window.timeLineChart = new Chart(document.getElementById("timeLine"), {
+        type: "line",
+        data: {
+          labels: dayLabels,
+          datasets: [{
+            label: "日ごとの学習時間",
+            data: dayTimes,
+            borderColor: "rgba(75,192,192,1)",
+            fill: false,
+            tension: 0.2
+          }]
+        },
+        options: { responsive: true, scales: { y: { beginAtZero: true } } }
+      });
+
+      // --- モチベーション機能 ---
+      const totalTime = logs.reduce((sum, l) => sum + l.time, 0);
+      const level = Math.floor(totalTime / 300) + 1;
+      let message = "";
+      if (progress >= 100) {
+        message = "🎉 今週の目標を達成しました！素晴らしい！";
+      } else if (progress >= 50) {
+        message = "💪 半分達成！この調子でがんばろう！";
+      } else {
+        message = "🚀 少しずつ積み上げていこう！";
+      }
+      document.getElementById("aiSuggestion").innerText =
+        `現在のレベル: Lv.${level}\n${message}`;
+    }
+
+    function getYearWeek(date) {
+      const firstDay = new Date(date.getFullYear(), 0, 1);
+      const pastDays = (date - firstDay) / 86400000;
+      return date.getFullYear() + "-W" + Math.ceil((pastDays + firstDay.getDay() + 1) / 7);
+    }
+
+    async function getAISuggestion() {
+      const latestLog = logs[logs.length - 1] || { task: "JavaScript基礎" };
+      alert(`「${latestLog.task}」の次に学ぶと良い内容を考えてみましょう！（AI提案デモ）`);
+    }
+
+    render();
+  </script>
+</body>
+</html>
